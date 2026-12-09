@@ -6,9 +6,12 @@
 # Every image is pinned to an exact version so the stack behaves the same on
 # every machine and an upstream release can never silently change it.
 #
-# Ports are bound to 127.0.0.1 so nothing (especially node-exporter, which
-# exposes host details) is reachable from other machines on your network.
+# Ports are bound to 127.0.0.1 by default so nothing (especially node-exporter,
+# which exposes host details) is reachable from other machines on your network.
 # Docker Desktop still forwards them to the Windows browser at localhost.
+# BIND_ADDRESS (see .env.example) can widen the app, Prometheus and Grafana
+# ports, e.g. to 0.0.0.0 on the EC2 server. node-exporter is NEVER widened:
+# Prometheus reaches it over the compose network.
 
 name: infrapulse
 
@@ -18,7 +21,7 @@ services:
     image: infrapulse-app:local
     container_name: infrapulse-app
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${BIND_ADDRESS:-127.0.0.1}:8000:8000"
     environment:
       # Log file lives on a named volume so logs survive container re-creation.
       LOG_FILE: /app/logs/app.log
@@ -44,7 +47,7 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=7d
     ports:
-      - "127.0.0.1:9090:9090"
+      - "${BIND_ADDRESS:-127.0.0.1}:9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
@@ -92,7 +95,7 @@ services:
     image: grafana/grafana:13.3.3
     container_name: infrapulse-grafana
     ports:
-      - "127.0.0.1:3000:3000"
+      - "${BIND_ADDRESS:-127.0.0.1}:3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       # Read from .env (never committed). `:?` makes compose refuse to start
