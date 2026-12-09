@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8",
+    "pytest>=9.2.0",
     "moto[s3,ec2]>=5.2.6",
     "respx>=0.21",
     "ruff>=0.17.6",
