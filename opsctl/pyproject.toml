@@ -19,7 +19,7 @@ dependencies = [
 dev = [
     "pytest>=9.2.0",
     "moto[s3,ec2]>=5.2.6",
-    "respx>=0.21",
+    "respx>=0.23.1",
     "ruff>=0.17.6",
 ]
 
