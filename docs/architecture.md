@@ -57,9 +57,13 @@ that were tested locally against a fake `aws` command.
 flowchart LR
     push["Push or pull request"] --> ci
     subgraph ci["ci.yml: independent jobs"]
-        direction TB
-        a["app"] ~~~ b["opsctl 3.12, 3.14"] ~~~ c["scripts"] ~~~ d["terraform"]
-        d ~~~ e["ansible"] ~~~ f["monitoring"] ~~~ g["docker + Trivy"]
+        a["app"]
+        b["opsctl 3.12, 3.14"]
+        c["scripts"]
+        d["terraform"]
+        e["ansible"]
+        f["monitoring"]
+        g["docker + Trivy"]
     end
     ci -->|all pass, push to main or v tag| pub["publish job<br/>ghcr.io/ayoitshasya/infrapulse-app"]
     pub -.->|manual, reviewer approves| dep["deploy.yml<br/>SSH, compose pull, health check<br/>UNTESTED"]
@@ -99,7 +103,7 @@ objects, because the bucket does not set `force_destroy`. The runbook covers emp
 
 ### Why plain HTTP behind an IP allow list, and the risk
 The app, Prometheus and Grafana are served over plain HTTP, reachable only from `allowed_cidr`, which the
-variable validation forces to be narrower than `/16` and never `0.0.0.0/0`. I did this to avoid buying a domain
+variable validation forces to be `/16` or narrower and never `0.0.0.0/0`. I did this to avoid buying a domain
 and managing certificates in a learning project. **The risk is real:** anything between my machine and the server,
 including the Grafana login and session cookie, is readable by someone on the network path. The allow list limits
 who can connect, but it does not protect the traffic, and anyone who shares my public IP (for example behind the same
