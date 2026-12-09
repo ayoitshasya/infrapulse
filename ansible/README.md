@@ -26,6 +26,11 @@ Configures the EC2 server built by Terraform: Docker, swap, the app and the moni
   (branch `main`), renders `.env` (mode 0600, `no_log`), runs `docker compose up -d --build --wait app`.
 - **monitoring** (tag `monitoring`): starts Prometheus, node-exporter and Grafana, then checks that
   Prometheus reports all targets up and Grafana's `/api/health` reports `database: ok` (with retries).
+- **ops** (tag `ops`): installs the AWS CLI v2 from AWS's installer (skipped if already installed), writes
+  `/etc/infrapulse/ops.env` (bucket name, install dir; no secrets), creates `/var/log/infrapulse` with a
+  logrotate config, and installs cron jobs for `ubuntu` with an explicit `PATH`: `healthcheck.sh --heal` every
+  5 minutes, `backup.sh` daily at 02:00 UTC, `cleanup.sh --yes` Sundays at 03:30 UTC. Output goes to
+  `/var/log/infrapulse/*.log`. Refuses to run unless the server time zone is UTC and `backup_bucket` is set.
 
 ## Prepare (when the server exists)
 
@@ -39,6 +44,7 @@ python3 -m venv ../.venv-ansible                     # skip if it already exists
 
 cp inventory/hosts.ini.example inventory/hosts.ini   # then put the server's IP in ansible_host
 cp group_vars/vault.yml.example group_vars/vault.yml # then set a real grafana_admin_password
+# also edit group_vars/all.yml: set backup_bucket from `terraform output backup_bucket_name`
 ```
 
 The public IP changes after every stop/start (no Elastic IP). Update `ansible_host` each time
@@ -72,9 +78,10 @@ Optional: encrypt the secrets file with `ansible-vault encrypt group_vars/vault.
 ../.venv-ansible/bin/ansible-playbook site.yml                                     # real run
 ../.venv-ansible/bin/ansible-playbook site.yml --tags swap                         # only one part
 ../.venv-ansible/bin/ansible-playbook site.yml --tags app,monitoring               # redeploy only
+../.venv-ansible/bin/ansible-playbook site.yml --tags ops                          # AWS CLI, cron, logrotate only
 ```
 
-Tags: `docker`, `swap`, `app`, `monitoring` (and `always` for the OS check). A second run should
+Tags: `docker`, `swap`, `app`, `monitoring`, `ops` (and `always` for the OS check). A second run should
 report `changed=0` apart from the few tasks noted below. This has not been confirmed yet.
 
 ## Notes
@@ -86,3 +93,5 @@ report `changed=0` apart from the few tasks noted below. This has not been confi
 - Grafana only applies `grafana_admin_password` on the first start of an empty data volume.
 - `--check` is only a rough preview: `command` tasks (docker compose, swap) are skipped in check mode,
   so on a brand-new server later tasks cannot be fully simulated.
+- The cron jobs have not been installed anywhere. A failing job only writes to its log file: there is no alerting
+  yet, so check `/var/log/infrapulse/` (for example `tail /var/log/infrapulse/backup.log`).
