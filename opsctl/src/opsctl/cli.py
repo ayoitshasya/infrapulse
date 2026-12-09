@@ -31,6 +31,7 @@ from opsctl.metrics import (
     validate_window,
 )
 from opsctl.output import render_json
+from opsctl.s3_audit import audit_bucket, audit_ok, audit_payload, render_audit
 from opsctl.status import collect_status, render_status
 
 app = typer.Typer(
@@ -45,6 +46,8 @@ backups_app = typer.Typer(
     help="List and check backups in the S3 bucket.", no_args_is_help=True
 )
 app.add_typer(backups_app, name="backups")
+s3_app = typer.Typer(help="Audit the backup bucket.", no_args_is_help=True)
+app.add_typer(s3_app, name="s3")
 
 JSON_OPTION = typer.Option(False, "--json", help="Machine-readable JSON output.")
 
@@ -189,6 +192,17 @@ def backups_check(
     result = check_freshness(found, limit, now)
     emit(result.message, check_payload(result, now), json_output)
     finish(result.ok)
+
+
+@s3_app.command("audit")
+@guarded
+def s3_audit(json_output: bool = JSON_OPTION) -> None:
+    """Check versioning, encryption, public access block, lifecycle and HTTPS-only."""
+    settings = load_settings()
+    bucket = settings.require_bucket()
+    checks = audit_bucket(make_s3_client(settings), bucket)
+    emit(render_audit(bucket, checks), audit_payload(bucket, checks), json_output)
+    finish(audit_ok(checks))
 
 
 def main() -> None:
