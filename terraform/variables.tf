@@ -36,6 +36,14 @@ variable "allowed_cidr" {
     condition     = var.allowed_cidr != "0.0.0.0/0"
     error_message = "allowed_cidr must not be 0.0.0.0/0. Restrict it to your own IP, e.g. 203.0.113.7/32."
   }
+
+  # Guard rail: a prefix shorter than /16 means 65,000+ addresses (e.g. 10.0.0.0/8
+  # is 16 million). try() turns a malformed value into "false"; the CIDR check
+  # above already reports that case.
+  validation {
+    condition     = try(tonumber(split("/", var.allowed_cidr)[1]) >= 16, false)
+    error_message = "allowed_cidr prefix must be /16 or longer (smaller network). Use your own IP, e.g. 203.0.113.7/32."
+  }
 }
 
 variable "public_key" {
