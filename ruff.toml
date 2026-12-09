@@ -1,0 +1,9 @@
+# Ruff config: one fast tool for linting + formatting (replaces flake8/isort/black).
+target-version = "py312"   # matches the Docker base image
+line-length = 88
+src = ["app"]              # lets isort know `main` is our own module
+
+[lint]
+# E/F: pycodestyle + pyflakes basics, I: import sorting, B: bugbear (likely bugs),
+# UP: modern syntax upgrades, RUF: ruff-specific checks.
+select = ["E", "F", "I", "B", "UP", "RUF"]
