@@ -8,7 +8,7 @@ IMAGE   := infrapulse-app
 TAG     := local
 PORT    := 8000
 
-.PHONY: help install test lint run docker-build docker-run up down logs traffic lint-scripts test-scripts
+.PHONY: help install test lint run docker-build docker-run up down logs traffic lint-scripts test-scripts opsctl-install lint-opsctl test-opsctl
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -58,3 +58,18 @@ lint-scripts: ## Run shellcheck on every shell script (settings in .shellcheckrc
 
 test-scripts: lint-scripts ## Test the ops scripts against the running stack (fake aws, no AWS calls)
 	./scripts/test_scripts.sh
+
+# --- opsctl CLI (opsctl/), own virtual environment in .venv-opsctl ---
+OPSCTL_VENV := .venv-opsctl
+
+opsctl-install: ## Create .venv-opsctl and install opsctl with dev tools (editable)
+	python3 -m venv $(OPSCTL_VENV)
+	$(OPSCTL_VENV)/bin/pip install --upgrade pip
+	$(OPSCTL_VENV)/bin/pip install -e './opsctl[dev]'
+
+lint-opsctl: ## Lint and check formatting of opsctl with ruff
+	$(OPSCTL_VENV)/bin/ruff check opsctl
+	$(OPSCTL_VENV)/bin/ruff format --check opsctl
+
+test-opsctl: ## Run the opsctl test suite (moto only, no real AWS)
+	cd opsctl && ../$(OPSCTL_VENV)/bin/pytest
