@@ -8,7 +8,7 @@ IMAGE   := infrapulse-app
 TAG     := local
 PORT    := 8000
 
-.PHONY: help install test lint run docker-build docker-run
+.PHONY: help install test lint run docker-build docker-run up down logs traffic
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -35,3 +35,18 @@ docker-build: ## Build the Docker image
 
 docker-run: ## Run the container in the foreground (Ctrl+C to stop)
 	docker run --rm --name $(IMAGE) -p $(PORT):8000 $(IMAGE):$(TAG)
+
+# --- Full local stack (app + Prometheus + node-exporter + Grafana) ---
+
+up: ## Build and start the full stack, wait until healthy
+	@test -f .env || { echo "Missing .env: run 'cp .env.example .env' and set a password"; exit 1; }
+	docker compose up -d --build --wait
+
+down: ## Stop the stack (keeps data volumes)
+	docker compose down
+
+logs: ## Follow logs of all services (Ctrl+C to stop)
+	docker compose logs -f --tail=100
+
+traffic: ## Send ~2 minutes of demo traffic to the API
+	./scripts/traffic.sh http://localhost:$(PORT)
