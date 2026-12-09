@@ -1,0 +1,6 @@
+---
+# Strictest built-in profile. No rules are disabled.
+profile: production
+# Vendored third-party collection: not our code, do not lint it.
+exclude_paths:
+  - collections/
