@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (git-ignored) and fill in YOUR values.
+# Placeholders only. Never commit real values.
+
+# Your public IP with /32 (find it with: curl -4 ifconfig.me). Never 0.0.0.0/0.
+allowed_cidr = "203.0.113.7/32"
+
+# Contents of your SSH PUBLIC key file (e.g. ~/.ssh/infrapulse.pub)
+public_key = "ssh-ed25519 AAAA...replace-with-your-public-key... you@example"
+
+# Optional overrides (defaults shown)
+# region                = "ap-south-1"
+# project_name          = "infrapulse"
+# instance_type         = "t3.micro"
+# backup_retention_days = 30
