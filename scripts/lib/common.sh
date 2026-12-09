@@ -83,9 +83,18 @@ _run_cleanup() {
   done
 }
 
+# Runs on every exit: first removes registered paths, then calls on_exit() if the
+# script defined one (use it for extra cleanup such as restarting a stopped service).
+_exit_handler() {
+  _run_cleanup
+  if declare -F on_exit >/dev/null; then
+    on_exit || true
+  fi
+}
+
 # Call once near the top of a script, after sourcing this file.
 install_cleanup_trap() {
-  trap _run_cleanup EXIT
+  trap _exit_handler EXIT
   # Convert signals into a normal exit so the EXIT trap above still runs.
   trap 'exit 130' INT
   trap 'exit 143' TERM
