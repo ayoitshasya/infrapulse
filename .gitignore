@@ -1,0 +1,25 @@
+# --- Secrets and environment files ---
+.env
+*.env
+*.pem
+*.key
+
+# --- Terraform: state holds real resource IDs and sometimes secrets ---
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+
+# --- Ansible: inventory contains real host IPs ---
+ansible/inventory.ini
+
+# --- Python build/test artefacts ---
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# --- Logs ---
+*.log
+logs/
