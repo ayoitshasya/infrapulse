@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 import typer
@@ -39,6 +40,7 @@ from opsctl.ec2 import (
     render_status as render_ec2_status,
 )
 from opsctl.errors import ConfigError, OpsctlError
+from opsctl.inventory import render_sync, sync_inventory, sync_payload
 from opsctl.metrics import (
     collect_metrics,
     metrics_payload,
@@ -68,6 +70,11 @@ ec2_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(ec2_app, name="ec2")
+inventory_app = typer.Typer(
+    help="Keep the Ansible inventory in step with the server's IP.",
+    no_args_is_help=True,
+)
+app.add_typer(inventory_app, name="inventory")
 
 JSON_OPTION = typer.Option(False, "--json", help="Machine-readable JSON output.")
 
@@ -295,6 +302,25 @@ def ec2_stop(
 ) -> None:
     """Stop running instances tagged Project=infrapulse (needs --yes)."""
     _change("stop", instance_id, yes, dry_run, json_output)
+
+
+@inventory_app.command("sync")
+@guarded
+def inventory_sync(
+    force: bool = typer.Option(
+        False, "--force", help="Overwrite an existing hosts.ini."
+    ),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Write ansible/inventory/hosts.ini from the example, using the live public IP."""
+    settings = load_settings()
+    result = sync_inventory(
+        make_ec2_client(settings),
+        settings.project_tag,
+        Path(settings.inventory_dir),
+        force=force,
+    )
+    emit(render_sync(result), sync_payload(result), json_output)
 
 
 def main() -> None:
