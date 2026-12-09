@@ -1,0 +1,11 @@
+---
+# AWS CLI v2 is shipped as a zip per CPU architecture.
+ops_awscli_arch: "{{ 'aarch64' if ansible_facts['architecture'] == 'aarch64' else 'x86_64' }}"
+# Empty = newest release. To pin a version, set e.g. "2.27.0" (URL gets "-2.27.0").
+ops_awscli_version: ""
+ops_awscli_url: "https://awscli.amazonaws.com/awscli-exe-linux-{{ ops_awscli_arch }}{{ '-' ~ ops_awscli_version if ops_awscli_version else '' }}.zip"
+ops_awscli_tmp_dir: /tmp/awscli-install
+
+ops_env_dir: /etc/infrapulse
+ops_log_dir: /var/log/infrapulse
+ops_scripts_dir: "{{ infrapulse_install_dir }}/scripts"

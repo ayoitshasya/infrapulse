@@ -1,0 +1,142 @@
+---
+# The cron times below are UTC; cron uses the server's local time zone.
+- name: Check the server time zone is UTC
+  ansible.builtin.assert:
+    that: ansible_facts['date_time']['tz'] == 'UTC'
+    fail_msg: "Server time zone is {{ ansible_facts['date_time']['tz'] }}; the cron schedule assumes UTC."
+    quiet: true
+
+# Refuse to schedule backups to a placeholder bucket.
+- name: Check backup_bucket was set to the real bucket name
+  ansible.builtin.assert:
+    that: backup_bucket is match('^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$')
+    fail_msg: >-
+      backup_bucket in group_vars/all.yml is still the placeholder or not a valid bucket name.
+      Set it from: terraform output backup_bucket_name
+    quiet: true
+
+- name: Install unzip and curl for the AWS CLI installer
+  ansible.builtin.apt:
+    name:
+      - unzip
+      - curl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# AWS CLI v2 comes from AWS's own download server (not from apt). The installer
+# is skipped once /usr/local/bin/aws exists, so re-runs change nothing.
+- name: Check whether the AWS CLI is already installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/aws
+  register: ops_aws_binary
+
+- name: Download and install the AWS CLI v2
+  when: not ops_aws_binary.stat.exists
+  block:
+    - name: Create a private download directory
+      ansible.builtin.file:
+        path: "{{ ops_awscli_tmp_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Download the AWS CLI installer zip
+      ansible.builtin.get_url:
+        url: "{{ ops_awscli_url }}"
+        dest: "{{ ops_awscli_tmp_dir }}/awscliv2.zip"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Unpack the installer
+      ansible.builtin.unarchive:
+        src: "{{ ops_awscli_tmp_dir }}/awscliv2.zip"
+        dest: "{{ ops_awscli_tmp_dir }}"
+        remote_src: true
+        creates: "{{ ops_awscli_tmp_dir }}/aws/install"
+
+    - name: Run the AWS CLI installer
+      ansible.builtin.command:
+        cmd: "{{ ops_awscli_tmp_dir }}/aws/install"
+        creates: /usr/local/bin/aws
+
+    - name: Remove the installer files
+      ansible.builtin.file:
+        path: "{{ ops_awscli_tmp_dir }}"
+        state: absent
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ ops_env_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Read by the scripts at start-up. No secrets in this file.
+- name: Write the ops environment file
+  ansible.builtin.template:
+    src: ops.env.j2
+    dest: "{{ ops_env_dir }}/ops.env"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the log directory for the cron jobs
+  ansible.builtin.file:
+    path: "{{ ops_log_dir }}"
+    state: directory
+    owner: "{{ infrapulse_user }}"
+    group: "{{ infrapulse_user }}"
+    mode: "0755"
+
+- name: Install the logrotate configuration for the cron logs
+  ansible.builtin.template:
+    src: logrotate.j2
+    dest: /etc/logrotate.d/infrapulse
+    owner: root
+    group: root
+    mode: "0644"
+
+# Cron starts jobs with a tiny environment (PATH is only /usr/bin:/bin), so
+# "aws" in /usr/local/bin would not be found. Set PATH and the shell explicitly.
+- name: Set PATH for the cron jobs
+  ansible.builtin.cron:
+    name: PATH
+    env: true
+    job: /usr/local/bin:/usr/bin:/bin
+    user: "{{ infrapulse_user }}"
+
+- name: Set SHELL for the cron jobs
+  ansible.builtin.cron:
+    name: SHELL
+    env: true
+    job: /bin/bash
+    user: "{{ infrapulse_user }}"
+
+# Output of every job is appended to a log file, because cron has no terminal.
+- name: Schedule the health check with self-healing every 5 minutes
+  ansible.builtin.cron:
+    name: infrapulse healthcheck
+    user: "{{ infrapulse_user }}"
+    minute: "*/5"
+    job: "{{ ops_scripts_dir }}/healthcheck.sh --heal >> {{ ops_log_dir }}/healthcheck.log 2>&1"
+
+- name: Schedule the backup daily at 02:00 UTC
+  ansible.builtin.cron:
+    name: infrapulse backup
+    user: "{{ infrapulse_user }}"
+    minute: "0"
+    hour: "2"
+    job: "{{ ops_scripts_dir }}/backup.sh >> {{ ops_log_dir }}/backup.log 2>&1"
+
+- name: Schedule the Docker cleanup weekly on Sunday at 03:30 UTC
+  ansible.builtin.cron:
+    name: infrapulse cleanup
+    user: "{{ infrapulse_user }}"
+    minute: "30"
+    hour: "3"
+    weekday: "0"
+    job: "{{ ops_scripts_dir }}/cleanup.sh --yes >> {{ ops_log_dir }}/cleanup.log 2>&1"

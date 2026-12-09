@@ -1,0 +1,13 @@
+# Managed by Ansible. Rotates the cron job logs of the ops scripts.
+{{ ops_log_dir }}/*.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    # Cron reopens the file for every run, but truncating in place is the safe default.
+    copytruncate
+    # The log directory belongs to a non-root user, so logrotate must be told to act as that user.
+    su {{ infrapulse_user }} {{ infrapulse_user }}
+}

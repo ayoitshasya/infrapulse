@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  author: infrapulse
+  description: Install the AWS CLI, ops configuration, log rotation and cron jobs for the ops scripts
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+  galaxy_tags: []
+dependencies: []
