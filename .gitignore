@@ -17,6 +17,9 @@ override.tf.json
 
 # --- Ansible: inventory contains real host IPs ---
 ansible/inventory.ini
+ansible/inventory/hosts.ini
+ansible/group_vars/vault.yml
+.venv-ansible/
 
 # --- Python build/test artefacts ---
 __pycache__/
