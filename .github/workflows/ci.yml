@@ -112,7 +112,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          # ansible-core 2.22 does not support Python 3.12; 3.14 is what the local venv uses.
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: ansible/requirements.txt
       - name: Install the pinned tools and collection (same as local)
