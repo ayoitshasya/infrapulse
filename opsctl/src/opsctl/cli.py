@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import typer
 
@@ -21,9 +21,24 @@ from opsctl.backups import (
     list_payload,
     render_list,
 )
-from opsctl.clients import make_docker_client, make_http_client, make_s3_client
+from opsctl.clients import (
+    make_docker_client,
+    make_ec2_client,
+    make_http_client,
+    make_s3_client,
+)
 from opsctl.config import Settings
-from opsctl.errors import OpsctlError
+from opsctl.ec2 import (
+    change_payload,
+    change_state,
+    find_instances,
+    render_change,
+    status_payload,
+)
+from opsctl.ec2 import (
+    render_status as render_ec2_status,
+)
+from opsctl.errors import ConfigError, OpsctlError
 from opsctl.metrics import (
     collect_metrics,
     metrics_payload,
@@ -48,6 +63,11 @@ backups_app = typer.Typer(
 app.add_typer(backups_app, name="backups")
 s3_app = typer.Typer(help="Audit the backup bucket.", no_args_is_help=True)
 app.add_typer(s3_app, name="s3")
+ec2_app = typer.Typer(
+    help="Show, start and stop the Project=infrapulse EC2 instances.",
+    no_args_is_help=True,
+)
+app.add_typer(ec2_app, name="ec2")
 
 JSON_OPTION = typer.Option(False, "--json", help="Machine-readable JSON output.")
 
@@ -203,6 +223,78 @@ def s3_audit(json_output: bool = JSON_OPTION) -> None:
     checks = audit_bucket(make_s3_client(settings), bucket)
     emit(render_audit(bucket, checks), audit_payload(bucket, checks), json_output)
     finish(audit_ok(checks))
+
+
+INSTANCE_ID_OPTION = typer.Option(
+    None,
+    "--instance-id",
+    help="Limit to this instance (repeatable). It must carry the project tag.",
+)
+YES_OPTION = typer.Option(False, "--yes", help="Confirm that you really want this.")
+DRY_RUN_OPTION = typer.Option(
+    False, "--dry-run", help="Show what would happen; send nothing to AWS."
+)
+
+
+@ec2_app.command("status")
+@guarded
+def ec2_status(json_output: bool = JSON_OPTION) -> None:
+    """Show the instances tagged Project=infrapulse. Exit 1 if there are none."""
+    settings = load_settings()
+    found = find_instances(make_ec2_client(settings), settings.project_tag)
+    emit(
+        render_ec2_status(found, settings.project_tag),
+        status_payload(found),
+        json_output,
+    )
+    finish(bool(found))
+
+
+def _change(
+    action: Literal["start", "stop"],
+    instance_ids: list[str] | None,
+    yes: bool,
+    dry_run: bool,
+    json_output: bool,
+) -> None:
+    if not (yes or dry_run):
+        raise ConfigError(
+            f"refusing to {action} instances without --yes "
+            "(or use --dry-run to preview)"
+        )
+    settings = load_settings()
+    result = change_state(
+        make_ec2_client(settings),
+        action,
+        settings.project_tag,
+        instance_ids=instance_ids,
+        dry_run=dry_run,
+    )
+    emit(render_change(result), change_payload(result), json_output)
+
+
+@ec2_app.command("start")
+@guarded
+def ec2_start(
+    instance_id: list[str] | None = INSTANCE_ID_OPTION,
+    yes: bool = YES_OPTION,
+    dry_run: bool = DRY_RUN_OPTION,
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Start stopped instances tagged Project=infrapulse (needs --yes)."""
+    _change("start", instance_id, yes, dry_run, json_output)
+
+
+@ec2_app.command("stop")
+@guarded
+def ec2_stop(
+    instance_id: list[str] | None = INSTANCE_ID_OPTION,
+    yes: bool = YES_OPTION,
+    dry_run: bool = DRY_RUN_OPTION,
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Stop running instances tagged Project=infrapulse (needs --yes)."""
+    _change("stop", instance_id, yes, dry_run, json_output)
 
 
 def main() -> None:
