@@ -32,13 +32,15 @@
   notify: Restart monitoring containers
 
 # Contains the Grafana password: owner-only permissions, and no_log so the
-# rendered content never appears in Ansible output or logs.
+# rendered content never appears in Ansible output or logs. Owned by the service
+# user (not root) because the cron jobs run as that user and "docker compose"
+# must be able to read this file to restart the app.
 - name: Write the .env file
   ansible.builtin.template:
     src: env.j2
     dest: "{{ infrapulse_install_dir }}/.env"
-    owner: root
-    group: root
+    owner: "{{ infrapulse_user }}"
+    group: "{{ infrapulse_user }}"
     mode: "0600"
   no_log: true
 

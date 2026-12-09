@@ -2,6 +2,9 @@
 # Non-secret settings. Secrets live in group_vars/vault.yml (git-ignored).
 # Image versions are NOT set here: they are pinned in docker-compose.yml.
 
+# Account that owns .env and runs the cron jobs (the Terraform AMI's default user).
+infrapulse_user: ubuntu
+
 # --- Application checkout ---
 infrapulse_repo_url: https://github.com/ayoitshasya/infrapulse.git
 infrapulse_repo_version: main

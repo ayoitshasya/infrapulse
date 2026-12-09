@@ -79,7 +79,7 @@ report `changed=0` apart from the few tasks noted below. This has not been confi
 
 ## Notes
 
-- `.env` is owned by root (mode 0600); use `sudo docker compose ...` in `/opt/infrapulse` for manual work.
+- `.env` is owned by the `ubuntu` user (mode 0600) so the cron jobs can run `docker compose`; it is not readable by other users.
 - `BIND_ADDRESS=0.0.0.0` is set on the server so the ports can be reached. The AWS security group
   (`allowed_cidr`) is the only access control, and everything is plain HTTP.
 - On the first run the repo clone queues a restart of Prometheus and Grafana, so that run shows an extra change.
