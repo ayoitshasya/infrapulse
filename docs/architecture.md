@@ -41,9 +41,9 @@ What each piece is for:
 ```mermaid
 flowchart LR
     user["Browser or curl"] --> app["app<br/>FastAPI :8000"]
-    app -->|/metrics| prom["Prometheus :9090"]
+    app -->|/metrics| prom["Prometheus :9090<br/>alert rules: AppDown, HighErrorRate"]
     node["node exporter<br/>(compose network only)"] --> prom
-    prom --> graf["Grafana :3000<br/>dashboard and alert rules"]
+    prom --> graf["Grafana :3000<br/>dashboard"]
     cron["cron on the server (target):<br/>healthcheck.sh, backup.sh, cleanup.sh"] -.->|restart app, archive Grafana volume| app
     cron -.->|upload| s3[("S3")]
 ```
