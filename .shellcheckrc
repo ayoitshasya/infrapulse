@@ -1,0 +1,4 @@
+# Let shellcheck follow "source" lines, resolving paths relative to each script.
+# No warnings are disabled anywhere in this project.
+external-sources=true
+source-path=SCRIPTDIR
