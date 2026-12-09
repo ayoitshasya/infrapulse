@@ -1,0 +1,30 @@
+# Prometheus configuration for the InfraPulse stack.
+# Targets are addressed by compose service name (Docker's internal DNS).
+
+global:
+  scrape_interval: 15s      # how often to pull metrics from each target
+  evaluation_interval: 15s  # how often to evaluate alert rules
+
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
+# No Alertmanager yet: alerts are visible in the Prometheus UI (/alerts) and
+# API, but nothing is sent anywhere. Notification routing is a later step.
+
+scrape_configs:
+  # The FastAPI service. The job name is referenced by the alert rules and
+  # the Grafana dashboard, so keep them in sync if you rename it.
+  - job_name: infrapulse-app
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["app:8000"]
+
+  # Host-level metrics (CPU, memory, disk).
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # Prometheus monitoring itself (scrape health, TSDB size, rule timings).
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
