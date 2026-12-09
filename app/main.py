@@ -16,7 +16,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    Counter,
+    Histogram,
+    disable_created_metrics,
+    generate_latest,
+)
 
 # ---------------------------------------------------------------------------
 # Structured JSON logging
@@ -71,6 +77,10 @@ logger = setup_logging()
 # Labels are kept low-cardinality on purpose: `endpoint` is the route
 # *template* (e.g. /api/items), never the raw URL, so a scanner hitting
 # thousands of random paths cannot create thousands of time series.
+
+# Skip the extra `*_created` timestamp series prometheus_client adds per label
+# set; Prometheus doesn't need them and they double the series count.
+disable_created_metrics()
 
 REQUEST_COUNT = Counter(
     "http_requests_total",
