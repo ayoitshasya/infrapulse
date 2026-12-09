@@ -17,6 +17,12 @@ from opsctl.alerts import alerts_payload, any_firing, fetch_alerts, render_alert
 from opsctl.clients import make_docker_client, make_http_client
 from opsctl.config import Settings
 from opsctl.errors import OpsctlError
+from opsctl.metrics import (
+    collect_metrics,
+    metrics_payload,
+    render_metrics,
+    validate_window,
+)
 from opsctl.output import render_json
 from opsctl.status import collect_status, render_status
 
@@ -102,6 +108,26 @@ def alerts(json_output: bool = JSON_OPTION) -> None:
     now = datetime.now(UTC)
     emit(render_alerts(found, now), alerts_payload(found, now), json_output)
     finish(not any_firing(found))
+
+
+@app.command()
+@guarded
+def metrics(
+    window: str = typer.Option("5m", "--window", help="Rate window, e.g. 5m, 30s, 1h."),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Request rate, p95 latency and 5xx error rate per endpoint."""
+    window = validate_window(window)
+    settings = load_settings()
+    with make_http_client(settings) as http_client:
+        rows, overall = collect_metrics(
+            http_client, settings.prometheus_url, settings.http_timeout, window
+        )
+    emit(
+        render_metrics(rows, overall, window),
+        metrics_payload(rows, overall, window),
+        json_output,
+    )
 
 
 def main() -> None:

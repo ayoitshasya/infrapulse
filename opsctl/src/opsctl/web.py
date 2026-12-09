@@ -23,19 +23,29 @@ def describe_http_error(err: Exception, timeout: float) -> str:
     return f"request failed ({type(err).__name__})"
 
 
-def get_response(client: httpx.Client, url: str, timeout: float) -> httpx.Response:
+def get_response(
+    client: httpx.Client,
+    url: str,
+    timeout: float,
+    params: dict[str, str] | None = None,
+) -> httpx.Response:
     """GET and require a 2xx answer. Raises OpsctlError with a readable reason."""
     try:
-        response = client.get(url, timeout=timeout)
+        response = client.get(url, timeout=timeout, params=params)
         response.raise_for_status()
     except httpx.HTTPError as err:
         raise OpsctlError(f"{url}: {describe_http_error(err, timeout)}") from err
     return response
 
 
-def get_json(client: httpx.Client, url: str, timeout: float) -> Any:
+def get_json(
+    client: httpx.Client,
+    url: str,
+    timeout: float,
+    params: dict[str, str] | None = None,
+) -> Any:
     """GET a JSON document (or raise OpsctlError)."""
-    response = get_response(client, url, timeout)
+    response = get_response(client, url, timeout, params)
     try:
         return response.json()
     except ValueError as err:
