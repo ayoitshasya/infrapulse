@@ -68,7 +68,7 @@ Optional: encrypt the secrets file with `ansible-vault encrypt group_vars/vault.
 
 ```bash
 ../.venv-ansible/bin/ansible all -i inventory/hosts.ini -m ansible.builtin.ping    # connectivity test
-../.venv-ansible/bin/ansible-playbook site.yml --check --diff                      # dry run
+../.venv-ansible/bin/ansible-playbook site.yml --check --diff                      # dry run (partial, see below)
 ../.venv-ansible/bin/ansible-playbook site.yml                                     # real run
 ../.venv-ansible/bin/ansible-playbook site.yml --tags swap                         # only one part
 ../.venv-ansible/bin/ansible-playbook site.yml --tags app,monitoring               # redeploy only
@@ -84,3 +84,5 @@ report `changed=0` apart from the few tasks noted below. This has not been confi
   (`allowed_cidr`) is the only access control, and everything is plain HTTP.
 - On the first run the repo clone queues a restart of Prometheus and Grafana, so that run shows an extra change.
 - Grafana only applies `grafana_admin_password` on the first start of an empty data volume.
+- `--check` is only a rough preview: `command` tasks (docker compose, swap) are skipped in check mode,
+  so on a brand-new server later tasks cannot be fully simulated.
