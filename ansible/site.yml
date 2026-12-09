@@ -1,0 +1,27 @@
+---
+- name: Configure the InfraPulse server
+  hosts: infrapulse
+  become: true
+  # group_vars/vault.yml is not auto-loaded (it would only apply to a group
+  # named "vault"), so it is loaded explicitly. A missing file fails the run
+  # early with a clear message instead of deploying with a missing password.
+  vars_files:
+    - group_vars/vault.yml
+
+  pre_tasks:
+    - name: Check the target is Ubuntu 24.04
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] == '24.04'
+        fail_msg: "This playbook targets Ubuntu 24.04 (the Terraform AMI)."
+        quiet: true
+      tags: [always]
+
+  roles:
+    - role: docker
+      tags: [docker]
+    - role: app
+      tags: [app]
+    - role: monitoring
+      tags: [monitoring]
