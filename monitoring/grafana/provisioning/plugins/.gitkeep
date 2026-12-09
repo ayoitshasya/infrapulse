@@ -1,0 +1,1 @@
+# Empty on purpose: Grafana logs an error at startup if this folder is missing.
