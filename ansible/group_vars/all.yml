@@ -34,3 +34,9 @@ docker_daemon_config:
   log-opts:
     max-size: 10m
     max-file: "3"
+
+# --- Ops scripts and cron (role: ops) ---
+# Name of the S3 backup bucket. Replace the placeholder with the value of:
+#   terraform output backup_bucket_name
+# The ops role refuses to run while this is still the placeholder.
+backup_bucket: REPLACE-WITH-terraform-output-backup_bucket_name

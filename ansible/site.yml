@@ -25,3 +25,5 @@
       tags: [app]
     - role: monitoring
       tags: [monitoring]
+    - role: ops
+      tags: [ops]
