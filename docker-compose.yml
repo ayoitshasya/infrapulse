@@ -66,17 +66,20 @@ services:
     # VM, so these metrics describe that VM's CPU, memory and disk, NOT your
     # Windows host. On the EC2 server they will describe the real machine.
     command:
-      - --path.procfs=/host/proc
-      - --path.sysfs=/host/sys
-      - --path.rootfs=/rootfs
+      # Read the host's /proc, /sys and filesystems through the /host mount.
+      - --path.rootfs=/host
       # Ignore container/virtual mounts so "disk used" reflects real disks.
       - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    # Host PID namespace: without it /proc/self can't be resolved and the
+    # exporter crashes, and process/CPU stats would only cover this container.
+    pid: host
     ports:
       - "127.0.0.1:9100:9100"
     volumes:
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
-      - /:/rootfs:ro
+      # Whole host filesystem, read-only. Upstream recommends `ro,rslave`, but
+      # Docker Desktop rejects rslave ("/ is not a shared mount"), so plain ro
+      # is used; the only cost is that mounts added after start aren't seen.
+      - /:/host:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9100/metrics"]
