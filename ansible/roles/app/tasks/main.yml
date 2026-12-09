@@ -1,0 +1,54 @@
+---
+# Fail early (before touching the server) on a missing or unusable password.
+# no_log keeps the value out of the output.
+- name: Check the Grafana admin password is set and acceptable
+  ansible.builtin.assert:
+    that:
+      - grafana_admin_password is defined
+      - grafana_admin_password != 'change-me-to-a-long-random-password'
+      - grafana_admin_password is match('^[A-Za-z0-9._@%+=:/-]{12,}$')
+    fail_msg: >-
+      grafana_admin_password in group_vars/vault.yml must be set, differ from the
+      example value, be at least 12 characters, and use only letters, digits and . _ @ % + = : / -
+    quiet: true
+  no_log: true
+
+- name: Install git
+  ansible.builtin.apt:
+    name: git
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# The repository is public, so no credentials are needed. Pulling "main" means a
+# re-run deploys whatever is newest on main. A change also queues a restart of
+# Prometheus and Grafana (their config files are bind-mounted, which compose
+# does not notice changing); the handler lives in the monitoring role.
+- name: Clone or update the InfraPulse repository
+  ansible.builtin.git:
+    repo: "{{ infrapulse_repo_url }}"
+    dest: "{{ infrapulse_install_dir }}"
+    version: "{{ infrapulse_repo_version }}"
+  notify: Restart monitoring containers
+
+# Contains the Grafana password: owner-only permissions, and no_log so the
+# rendered content never appears in Ansible output or logs.
+- name: Write the .env file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ infrapulse_install_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# Builds on the 1 GB server (swap helps). --wait blocks until the healthcheck
+# passes, so a broken app fails the run here. Compose prints "Running" when
+# nothing changed and "Created/Recreated/Started" when it acted, which is what
+# changed_when uses so that a re-run reports no change.
+- name: Build and start the app container
+  ansible.builtin.command:
+    cmd: docker compose up -d --build --wait --wait-timeout 180 app
+    chdir: "{{ infrapulse_install_dir }}"
+  register: app_compose_up
+  changed_when: (app_compose_up.stdout ~ app_compose_up.stderr) is search('Container\s+\S+\s+(Created|Recreated|Started)')
