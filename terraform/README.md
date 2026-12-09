@@ -13,7 +13,7 @@ Terraform code for the InfraPulse AWS infrastructure (region `ap-south-1`).
 | `network.tf` | Dedicated VPC `10.0.0.0/16`, one public subnet, internet gateway, route table |
 | `security.tf` | Security group: ports 22, 8000, 3000, 9090 from `allowed_cidr` only; port 9100 stays closed |
 | `iam.tf` | EC2 role, least-privilege S3 policy, instance profile |
-| `s3.tf` | Backup bucket: random name suffix, versioning, encryption, public access block, lifecycle |
+| `s3.tf` | Backup bucket: random name suffix, versioning, encryption, public access block, lifecycle, HTTPS-only bucket policy |
 | `ec2.tf` | Key pair, Ubuntu 24.04 AMI lookup, t3.micro instance (IMDSv2, encrypted 20 GB gp3) |
 | `outputs.tf` | Public IP, SSH command, bucket name, app/Prometheus/Grafana URLs |
 | `terraform.tfvars.example` | Template for your own `terraform.tfvars` (git-ignored) |
@@ -26,7 +26,7 @@ Terraform code for the InfraPulse AWS infrastructure (region `ap-south-1`).
 | `region` | `ap-south-1` | |
 | `project_name` | `infrapulse` | Prefix for names; lowercase/digits/hyphens |
 | `instance_type` | `t3.micro` | |
-| `allowed_cidr` | none, required | Your IP, e.g. `203.0.113.7/32`. `0.0.0.0/0` is rejected |
+| `allowed_cidr` | none, required | Your IP, e.g. `203.0.113.7/32`. `0.0.0.0/0` and any prefix shorter than `/16` are rejected |
 | `public_key` | none, required | SSH **public** key text |
 | `backup_retention_days` | `30` | Expiry for backup objects and old versions |
 
@@ -51,5 +51,5 @@ terraform validate
 ## Known limitations
 
 - State is local (no remote backend yet).
-- Encryption uses AWS-managed keys, not customer-managed KMS keys.
+- Encryption uses AWS-managed keys, not customer-managed KMS keys (the bucket does deny non-HTTPS requests).
 - Access control relies on a single IP allow-list; ports are plain HTTP.
