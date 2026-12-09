@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import typer
 
 from opsctl import __version__
+from opsctl.alerts import alerts_payload, any_firing, fetch_alerts, render_alerts
 from opsctl.clients import make_docker_client, make_http_client
 from opsctl.config import Settings
 from opsctl.errors import OpsctlError
@@ -86,6 +88,20 @@ def status(json_output: bool = JSON_OPTION) -> None:
         report = collect_status(settings, http_client, make_docker_client(settings))
     emit(render_status(report), report.to_dict(), json_output)
     finish(report.ok)
+
+
+@app.command()
+@guarded
+def alerts(json_output: bool = JSON_OPTION) -> None:
+    """Show active Prometheus alerts. Exit 1 if any alert is firing."""
+    settings = load_settings()
+    with make_http_client(settings) as http_client:
+        found = fetch_alerts(
+            http_client, settings.prometheus_url, settings.http_timeout
+        )
+    now = datetime.now(UTC)
+    emit(render_alerts(found, now), alerts_payload(found, now), json_output)
+    finish(not any_firing(found))
 
 
 def main() -> None:
