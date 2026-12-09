@@ -1,0 +1,232 @@
+# Continuous integration: every job is independent, so one failure never hides another.
+# Runs on pushes to main and on pull requests. It only READS the repository and uses no
+# secrets, so pull requests from forks are safe (this is `pull_request`, not
+# `pull_request_target`). Each job calls the same make targets / commands as local runs.
+#
+# The last job, `publish`, pushes the app image to GHCR. It lives in this file (not in a
+# separate workflow_run workflow) so that `needs` guarantees it only runs after all seven
+# checks passed on the very same commit, with no extra trust or tag-handling pitfalls.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+# Least privilege for every job; a job that needs more says so itself.
+permissions:
+  contents: read
+
+# A new push to the same pull request cancels the older, now pointless run.
+# Runs on main are never cancelled, so every commit on main gets a full result.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app:
+    name: app (ruff, pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Guard: the Python below must be the one the production image uses.
+      - name: Check the Python version matches app/Dockerfile
+        run: grep -q '^FROM python:3.12-slim' app/Dockerfile
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12" # same as app/Dockerfile
+          cache: pip
+          cache-dependency-path: app/requirements-dev.txt
+      - run: make install
+      - run: make lint
+      - run: make test
+
+  opsctl:
+    name: opsctl (py${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: opsctl/pyproject.toml
+      - run: make opsctl-install
+      - run: make lint-opsctl
+      # moto fakes AWS; the tests also block real network access.
+      - run: make test-opsctl
+
+  scripts:
+    name: scripts (shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only lint here: `make test-scripts` needs the running local stack.
+      # shellcheck is preinstalled on GitHub's Ubuntu runners.
+      - run: make lint-scripts
+
+  terraform:
+    name: terraform (fmt, validate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3" # the version used locally
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+      # -backend=false: no state, no AWS account and no credentials are needed.
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
+  ansible:
+    name: ansible (syntax, lint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ansible/requirements.txt
+      - name: Install the pinned tools and collection (same as local)
+        run: |
+          python3 -m venv ../.venv-ansible
+          ../.venv-ansible/bin/pip install -r requirements.txt
+          ../.venv-ansible/bin/ansible-galaxy collection install -r requirements.yml -p ./collections
+      # Only checks the syntax of the playbook; nothing connects to any host.
+      - run: ../.venv-ansible/bin/ansible-playbook -i inventory/hosts.ini.example site.yml --syntax-check
+      - run: ../.venv-ansible/bin/ansible-lint
+      - run: ../.venv-ansible/bin/yamllint .
+
+  monitoring:
+    name: monitoring (compose, promtool)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate docker-compose.yml
+        run: docker compose --env-file .env.example config --quiet
+      # Use the exact Prometheus image the stack runs, read from the compose file,
+      # so the check can never drift from what is deployed.
+      - name: promtool check config and rules
+        run: |
+          image=$(docker compose --env-file .env.example config --images | grep '^prom/prometheus:')
+          echo "Using $image"
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" \
+            "$image" check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" \
+            "$image" check rules /etc/prometheus/alert_rules.yml
+
+  docker:
+    name: docker (build, smoke test, trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make docker-build
+      - name: Start the container
+        run: docker run -d --name smoke -p 127.0.0.1:8000:8000 infrapulse-app:local
+      - name: Smoke test /health and /metrics
+        run: |
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --retry-all-errors \
+            http://127.0.0.1:8000/health
+          echo
+          curl -fsS http://127.0.0.1:8000/metrics | grep -q '^# TYPE'
+          echo "metrics endpoint OK"
+      - name: Show container logs if the smoke test failed
+        if: failure()
+        run: docker logs smoke
+      - name: Stop the container
+        if: always()
+        run: docker rm -f smoke
+      # Fails the job on any HIGH or CRITICAL vulnerability that has a fix available.
+      # Unfixed ones are not ignored silently: they simply cannot be fixed yet.
+      - name: Scan the image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: infrapulse-app:local
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # Publishes the image. Never runs for pull requests (the `if` below), so forks and
+  # unreviewed code can never push to the registry. The only credential is the
+  # built-in GITHUB_TOKEN, and `packages: write` is granted to this job alone.
+  publish:
+    name: publish (ghcr.io)
+    needs: [app, opsctl, scripts, terraform, ansible, monitoring, docker]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ayoitshasya/infrapulse-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Tags: short commit SHA always; `latest` on main; 1.2.3 / 1.2 for v1.2.3 tags.
+      # It also fills in the standard OCI labels (source, revision, created, version...).
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,prefix=,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=infrapulse-app
+            org.opencontainers.image.description=InfraPulse FastAPI demo app with Prometheus metrics
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Reuse layers between runs through the GitHub Actions cache.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
