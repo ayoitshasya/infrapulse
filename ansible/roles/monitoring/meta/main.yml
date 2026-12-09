@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  author: infrapulse
+  description: Start Prometheus, node-exporter and Grafana and verify they are healthy
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+  galaxy_tags: []
+dependencies: []

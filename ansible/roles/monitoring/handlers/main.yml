@@ -1,0 +1,8 @@
+---
+# Notified by the app role when the repository changed. Prometheus and Grafana
+# read bind-mounted config files that compose does not watch for changes.
+- name: Restart monitoring containers
+  ansible.builtin.command:
+    cmd: docker compose restart prometheus grafana
+    chdir: "{{ infrapulse_install_dir }}"
+  changed_when: true

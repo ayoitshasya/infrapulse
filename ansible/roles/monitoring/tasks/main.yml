@@ -1,0 +1,40 @@
+---
+# grafana waits for a healthy prometheus (depends_on in docker-compose.yml);
+# --wait also waits for every container healthcheck.
+- name: Start Prometheus, node-exporter and Grafana
+  ansible.builtin.command:
+    cmd: docker compose up -d --wait --wait-timeout 180 prometheus node-exporter grafana
+    chdir: "{{ infrapulse_install_dir }}"
+  register: monitoring_compose_up
+  changed_when: (monitoring_compose_up.stdout ~ monitoring_compose_up.stderr) is search('Container\s+\S+\s+(Created|Recreated|Started)')
+
+# Run any queued restart (changed config files) before verifying.
+- name: Apply pending monitoring restarts
+  ansible.builtin.meta: flush_handlers
+
+# Checked from the server itself (127.0.0.1), so it works whatever BIND_ADDRESS is.
+# Retries because scrapes take a few seconds after start.
+- name: Wait until Prometheus reports every scrape target as up
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9090/api/v1/targets?state=active
+    return_content: true
+    status_code: 200
+  register: monitoring_targets
+  until: >-
+    monitoring_targets.json is defined
+    and (monitoring_targets.json.data.activeTargets | length) > 0
+    and (monitoring_targets.json.data.activeTargets | rejectattr('health', 'equalto', 'up') | list | length) == 0
+  retries: 12
+  delay: 10
+  changed_when: false
+
+- name: Wait until Grafana reports a healthy database
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3000/api/health
+    return_content: true
+    status_code: 200
+  register: monitoring_grafana_health
+  until: monitoring_grafana_health.json is defined and (monitoring_grafana_health.json.database | default('')) == 'ok'
+  retries: 12
+  delay: 10
+  changed_when: false
