@@ -22,11 +22,12 @@
       ansible.builtin.command: "blkid -p -s TYPE -o value {{ swap_file }}"
       register: docker_swap_type
       changed_when: false
+      check_mode: false # read-only, so it is safe (and needed) in --check mode
       failed_when: docker_swap_type.rc not in [0, 2] # rc 2 = nothing found yet
 
     - name: Format the swap file
       ansible.builtin.command: "mkswap {{ swap_file }}"
-      when: docker_swap_type.stdout != 'swap'
+      when: (docker_swap_type.stdout | default('')) != 'swap'
       changed_when: true
 
     - name: Enable the swap file
