@@ -1,0 +1,7 @@
+---
+# Install with (from the ansible/ folder):
+#   ../.venv-ansible/bin/ansible-galaxy collection install -r requirements.yml -p ./collections
+# Needed for the mount, sysctl and profile_tasks plugins (not part of ansible-core).
+collections:
+  - name: ansible.posix
+    version: ">=2.0.0,<3.0.0"
