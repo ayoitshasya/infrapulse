@@ -1,0 +1,40 @@
+# Alert rules for InfraPulse. Loaded by prometheus.yml.
+# Check with: promtool check rules alert_rules.yml
+
+groups:
+  - name: infrapulse-app
+    rules:
+      # `up` is set by Prometheus itself: 1 if the last scrape succeeded, 0 if
+      # not. `for: 1m` means about 4 failed scrapes in a row before firing,
+      # so one slow scrape or a quick restart does not page anyone.
+      - alert: AppDown
+        expr: up{job="infrapulse-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "InfraPulse app is down ({{ $labels.instance }})"
+          description: >-
+            Prometheus has failed to scrape {{ $labels.instance }} for more
+            than 1 minute. Check `docker compose ps` and `docker compose logs app`.
+
+      # Share of 5xx responses over the last 5 minutes, as a percentage.
+      # /metrics and /health are excluded: they are machine traffic (scrapes and
+      # healthchecks) that always return 200 and would hide real user errors.
+      # With no user traffic the division is 0/0 = NaN, which never fires.
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{job="infrapulse-app", endpoint!~"/metrics|/health", status_code=~"5.."}[5m]))
+            /
+            sum(rate(http_requests_total{job="infrapulse-app", endpoint!~"/metrics|/health"}[5m]))
+          ) * 100 > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "InfraPulse 5xx error rate above 5%"
+          description: >-
+            {{ printf "%.1f" $value }}% of requests returned a 5xx status over
+            the last 5 minutes (threshold 5%). Check `docker compose logs app`
+            for failing endpoints.
