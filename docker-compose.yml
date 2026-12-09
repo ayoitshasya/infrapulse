@@ -1,0 +1,125 @@
+# InfraPulse local stack: the API plus its monitoring (Prometheus, node-exporter, Grafana).
+#
+#   cp .env.example .env    # then set a real GRAFANA_ADMIN_PASSWORD
+#   docker compose up -d --build
+#
+# Every image is pinned to an exact version so the stack behaves the same on
+# every machine and an upstream release can never silently change it.
+#
+# Ports are bound to 127.0.0.1 so nothing (especially node-exporter, which
+# exposes host details) is reachable from other machines on your network.
+# Docker Desktop still forwards them to the Windows browser at localhost.
+
+name: infrapulse
+
+services:
+  app:
+    build: ./app
+    image: infrapulse-app:local
+    container_name: infrapulse-app
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      # Log file lives on a named volume so logs survive container re-creation.
+      LOG_FILE: /app/logs/app.log
+    volumes:
+      - app-logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      # Same check as the Dockerfile, but polled faster so `up` reports healthy sooner.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    networks: [monitoring]
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    container_name: infrapulse-prometheus
+    # Overriding `command` replaces the image defaults, so config and storage
+    # paths must be repeated here alongside the 7-day retention.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    # Deliberately NOT depends_on app: Prometheus must keep running when the
+    # app is down, otherwise nobody would notice (and AppDown could not fire).
+    networks: [monitoring]
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    container_name: infrapulse-node-exporter
+    # NOTE (Docker Desktop / WSL2): containers run inside Docker's own Linux
+    # VM, so these metrics describe that VM's CPU, memory and disk, NOT your
+    # Windows host. On the EC2 server they will describe the real machine.
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      # Ignore container/virtual mounts so "disk used" reflects real disks.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    ports:
+      - "127.0.0.1:9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9100/metrics"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks: [monitoring]
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    container_name: infrapulse-grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Read from .env (never committed). `:?` makes compose refuse to start
+      # with a clear error if it is missing, instead of using a weak default.
+      # Grafana only applies this on FIRST start of an empty data volume.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (see .env.example)}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      # Grafana is useless without its datasource, so wait until Prometheus is healthy.
+      prometheus:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    networks: [monitoring]
+
+networks:
+  monitoring:
+    name: infrapulse-monitoring
+
+volumes:
+  app-logs:
+  prometheus-data:
+  grafana-data:
