@@ -1,0 +1,16 @@
+---
+# Copy to group_vars/vault.yml (git-ignored) and set a real value:
+#   cp group_vars/vault.yml.example group_vars/vault.yml
+#
+# Rules for the password: at least 12 characters, only letters, digits and . _ @ % + = : / -
+# (the playbook checks this; other characters can break the .env file).
+# A long random alphanumeric string is ideal:
+#   openssl rand -base64 24 | tr -d '/+='
+grafana_admin_password: "change-me-to-a-long-random-password"
+
+# Optional hardening: encrypt the file so it is safe even if copied around.
+#   ../.venv-ansible/bin/ansible-vault encrypt group_vars/vault.yml
+# Then add --ask-vault-pass to every ansible-playbook command (or use
+# --vault-password-file with a file outside the repo). Edit it later with:
+#   ../.venv-ansible/bin/ansible-vault edit group_vars/vault.yml
+# The default flow here keeps the file plain text and git-ignored, for simplicity.

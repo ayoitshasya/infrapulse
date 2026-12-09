@@ -1,0 +1,33 @@
+---
+# Non-secret settings. Secrets live in group_vars/vault.yml (git-ignored).
+# Image versions are NOT set here: they are pinned in docker-compose.yml.
+
+# --- Application checkout ---
+infrapulse_repo_url: https://github.com/ayoitshasya/infrapulse.git
+infrapulse_repo_version: main
+infrapulse_install_dir: /opt/infrapulse
+
+# Address the app, Prometheus and Grafana ports bind to on the server (BIND_ADDRESS
+# in .env). 0.0.0.0 is needed so they are reachable from outside the container host.
+# The AWS security group (Terraform allowed_cidr) is what restricts WHO can connect.
+# All of this traffic is plain HTTP. node-exporter is never exposed.
+infrapulse_bind_address: 0.0.0.0
+
+# --- Swap (t3.micro has only 1 GB RAM) ---
+swap_file: /swapfile
+swap_size_mb: 1024
+swap_swappiness: 10
+
+# --- Docker ---
+docker_apt_key_url: https://download.docker.com/linux/ubuntu/gpg
+docker_apt_key_path: /etc/apt/keyrings/docker.asc
+docker_apt_repo_url: https://download.docker.com/linux/ubuntu
+# Docker group membership is root-equivalent: list only trusted admin users.
+docker_users:
+  - ubuntu
+# Rotate container logs so they cannot fill the 20 GB disk.
+docker_daemon_config:
+  log-driver: json-file
+  log-opts:
+    max-size: 10m
+    max-file: "3"

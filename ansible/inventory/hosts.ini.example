@@ -1,0 +1,13 @@
+# Copy to inventory/hosts.ini (git-ignored) and fill in the real IP:
+#   cp inventory/hosts.ini.example inventory/hosts.ini
+#
+# IMPORTANT: this project has no Elastic IP (it costs money when unattached), so
+# the server's public IP CHANGES after every stop/start of the instance.
+# Update ansible_host below each time (terraform output instance_public_ip),
+# and remove the stale SSH host key: ssh-keygen -R <old-ip>
+[infrapulse]
+infrapulse-server ansible_host=203.0.113.10
+
+[infrapulse:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=~/.ssh/infrapulse
