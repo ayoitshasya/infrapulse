@@ -49,3 +49,22 @@ Cron schedule on the server (set up by the Ansible `ops` role, UTC, logs in `/va
 | `cleanup.sh --yes` | Sundays at 03:30 |
 
 Nothing is deployed yet: the scripts were tested locally only, and the cron jobs exist only as Ansible code.
+
+## opsctl
+
+A Python command line tool in `opsctl/` for day-to-day operations: `status`, `alerts`, `metrics`,
+`backups list|check`, `s3 audit`, `ec2 status|start|stop` and `inventory sync`. Every command has
+`--json`, and exit codes are 0 ok, 1 check failed, 2 usage or config error.
+
+```bash
+make opsctl-install         # creates .venv-opsctl and installs the tool
+.venv-opsctl/bin/opsctl status
+.venv-opsctl/bin/opsctl alerts
+.venv-opsctl/bin/opsctl metrics
+make lint-opsctl            # ruff
+make test-opsctl            # pytest with moto (fake AWS), never touches real AWS
+```
+
+The AWS commands (`backups`, `s3`, `ec2`, `inventory`) have only been tested against moto. Nothing is
+deployed. See [opsctl/README.md](opsctl/README.md) for configuration, every command and the
+minimal IAM policy for the human operator.
