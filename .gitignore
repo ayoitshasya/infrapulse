@@ -9,6 +9,11 @@
 *.tfstate.*
 .terraform/
 *.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
 
 # --- Ansible: inventory contains real host IPs ---
 ansible/inventory.ini
