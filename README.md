@@ -21,3 +21,31 @@ make down                   # stop the stack (data volumes are kept)
 | API        | http://localhost:8000   |
 | Prometheus | http://localhost:9090   |
 | Grafana    | http://localhost:3000   (user `admin`, password from `.env`) |
+
+## Ops scripts
+
+Bash scripts in `scripts/` (shared helpers in `scripts/lib/common.sh`). Every script has `--help`,
+exit codes 0 = ok / 1 = failure / 2 = usage error, and uses a lock so it never runs twice at once.
+
+| Script | What it does |
+|--------|--------------|
+| `healthcheck.sh [--heal]` | Checks app, Prometheus, Grafana, disk, memory. `--heal` restarts the app (max once per 5 min). |
+| `backup.sh [--dry-run]` | Archives the Grafana volume and monitoring config, verifies it, uploads to S3. Never includes `.env`. |
+| `restore.sh --list / --backup NAME --yes` | Lists or restores a backup into the Grafana volume. Needs `--yes`; `--dry-run` previews. |
+| `cleanup.sh --dry-run / --yes` | Removes old dangling images and build cache. Never touches volumes. |
+| `test_scripts.sh` | Local proof of all of the above using a fake `aws` (no AWS calls). |
+
+```bash
+make lint-scripts           # shellcheck on every script
+make test-scripts           # needs the stack up; briefly stops the app and heals it
+```
+
+Cron schedule on the server (set up by the Ansible `ops` role, UTC, logs in `/var/log/infrapulse/`):
+
+| Job | When |
+|-----|------|
+| `healthcheck.sh --heal` | every 5 minutes |
+| `backup.sh` | daily at 02:00 |
+| `cleanup.sh --yes` | Sundays at 03:30 |
+
+Nothing is deployed yet: the scripts were tested locally only, and the cron jobs exist only as Ansible code.
