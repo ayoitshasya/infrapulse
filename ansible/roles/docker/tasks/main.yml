@@ -1,0 +1,7 @@
+---
+- name: Install Docker Engine and the compose plugin
+  ansible.builtin.import_tasks: docker.yml
+
+- name: Configure swap and memory behaviour
+  ansible.builtin.import_tasks: swap.yml
+  tags: [swap]

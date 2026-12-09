@@ -1,0 +1,79 @@
+---
+- name: Install packages needed to add the Docker apt repository
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - python3-debian # required by the deb822_repository module
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the apt keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The key is stored in /etc/apt/keyrings and referenced with signed-by, so it is
+# trusted for the Docker repository only (not for every apt source).
+- name: Download Docker's apt signing key
+  ansible.builtin.get_url:
+    url: "{{ docker_apt_key_url }}"
+    dest: "{{ docker_apt_key_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add the Docker apt repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: "{{ docker_apt_repo_url }}"
+    suites: ["{{ ansible_facts['distribution_release'] }}"]
+    components: [stable]
+    architectures: ["{{ docker_apt_arch }}"]
+    signed_by: "{{ docker_apt_key_path }}"
+    state: present
+    enabled: true
+  notify: Update apt cache
+
+# The new repository must be indexed before the install task below.
+- name: Refresh apt cache if the repository changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Install Docker Engine, CLI, containerd, buildx and compose plugin
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+
+- name: Write the Docker daemon configuration (log rotation)
+  ansible.builtin.copy:
+    content: "{{ docker_daemon_config | to_nice_json }}\n"
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Docker
+
+# Apply daemon.json now so containers created later use the log limits.
+- name: Apply Docker configuration before any container is created
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start the Docker service
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+# Members of the docker group can start a container that mounts the host's
+# filesystem, which is root-equivalent. Keep docker_users to trusted admins only.
+# Takes effect at the user's next login.
+- name: Add admin users to the docker group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users }}"

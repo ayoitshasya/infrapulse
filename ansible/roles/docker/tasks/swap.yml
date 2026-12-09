@@ -1,0 +1,51 @@
+---
+# A t3.micro has 1 GB RAM. Building images and running Grafana, Prometheus and
+# the app can exceed that; without swap the kernel's OOM killer ends processes.
+# Only act when the machine has no swap at all, so re-runs change nothing.
+- name: Create and enable a swap file
+  when: ansible_facts['swaptotal_mb'] == 0
+  block:
+    - name: Allocate the swap file
+      ansible.builtin.command: "fallocate -l {{ swap_size_mb }}M {{ swap_file }}"
+      args:
+        creates: "{{ swap_file }}"
+
+    # Swap must not be readable by other users (it can contain memory contents).
+    - name: Restrict swap file permissions
+      ansible.builtin.file:
+        path: "{{ swap_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Check whether the swap file is already formatted
+      ansible.builtin.command: "blkid -p -s TYPE -o value {{ swap_file }}"
+      register: docker_swap_type
+      changed_when: false
+      failed_when: docker_swap_type.rc not in [0, 2] # rc 2 = nothing found yet
+
+    - name: Format the swap file
+      ansible.builtin.command: "mkswap {{ swap_file }}"
+      when: docker_swap_type.stdout != 'swap'
+      changed_when: true
+
+    - name: Enable the swap file
+      ansible.builtin.command: "swapon {{ swap_file }}"
+      changed_when: true
+
+    - name: Make swap permanent across reboots (fstab entry)
+      ansible.posix.mount:
+        src: "{{ swap_file }}"
+        path: none
+        fstype: swap
+        opts: sw
+        state: present
+
+# Low swappiness = prefer RAM, use swap only under real pressure.
+- name: Set vm.swappiness
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "{{ swap_swappiness }}"
+    sysctl_file: /etc/sysctl.d/99-infrapulse.conf
+    state: present
+    reload: true
