@@ -1,0 +1,13 @@
+# Tells Grafana to load every dashboard JSON file from a folder on disk.
+apiVersion: 1
+
+providers:
+  - name: infrapulse
+    folder: InfraPulse          # Grafana folder the dashboards appear in
+    type: file
+    disableDeletion: true       # can't delete a git-managed dashboard from the UI
+    allowUiUpdates: false       # UI saves are refused: change the JSON in git instead
+    updateIntervalSeconds: 30   # re-read the folder, so JSON edits show up without a restart
+    options:
+      # Mounted read-only from monitoring/grafana/dashboards in docker-compose.yml.
+      path: /var/lib/grafana/dashboards

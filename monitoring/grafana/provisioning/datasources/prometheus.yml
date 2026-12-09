@@ -1,0 +1,17 @@
+# Grafana datasource provisioning: created automatically at startup,
+# so nobody has to click through "Add data source".
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    # Fixed uid: dashboards reference the datasource by this id, so it must
+    # be identical on every machine (an auto-generated one would differ).
+    uid: infrapulse-prometheus
+    access: proxy               # Grafana's backend queries Prometheus, not the browser
+    url: http://prometheus:9090 # compose service name on the shared network
+    isDefault: true
+    editable: false             # config lives in git; UI edits would be lost anyway
+    jsonData:
+      # Must match the scrape interval so $__rate_interval is computed correctly.
+      timeInterval: 15s
