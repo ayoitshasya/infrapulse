@@ -1,0 +1,103 @@
+# Manual deploy of a published image to the EC2 server over SSH.
+#
+# !!! UNTESTED !!!  No server exists yet, so this workflow has never run. Expect to fix
+# small things (paths, SSH options, package visibility) the first time you use it.
+#
+# How it is protected:
+#   * workflow_dispatch only: it never runs by itself.
+#   * `environment: production`: in GitHub -> Settings -> Environments, add "Required
+#     reviewers" so a person must approve each run. Put the three secrets below on that
+#     environment (not on the repository) so only approved runs can read them.
+#
+# Secrets (names only; values live in GitHub, never in this file):
+#   EC2_HOST         public IP or DNS name of the server
+#   EC2_USER         SSH user (ubuntu)
+#   EC2_SSH_KEY      private key for that user (the full PEM text)
+#   EC2_KNOWN_HOSTS  optional: the server's host key line(s) from `ssh-keyscan`.
+#                    If unset the key is fetched during the run (trust on first use).
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (short commit SHA, latest, or a version like 1.2.3)"
+        required: true
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+
+# Never run two deploys at once, and never cancel one half way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    env:
+      IMAGE_REPO: ghcr.io/ayoitshasya/infrapulse-app
+      # Secrets are passed through env vars, never pasted into the script text.
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+    steps:
+      - name: Check the secrets and the image tag
+        run: |
+          missing=""
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing secrets::These secrets are not set on the 'production' environment:$missing. Add them under Settings > Environments > production > Environment secrets, then run again."
+            exit 1
+          fi
+          # The tag ends up in a remote shell command, so accept only safe characters.
+          if ! printf '%s' "$IMAGE_TAG" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
+            echo "::error title=Bad image tag::'$IMAGE_TAG' is not a valid Docker tag."
+            exit 1
+          fi
+
+      - name: Prepare SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077; printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key)
+          if [ -n "$EC2_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning title=Host key not pinned::EC2_KNOWN_HOSTS is not set, so the server key is fetched now and could be spoofed. Set EC2_KNOWN_HOSTS to remove this risk."
+            ssh-keyscan -T 10 -H "$EC2_HOST" > ~/.ssh/known_hosts
+          fi
+
+      - name: Pull the image and restart the app
+        run: |
+          # The remote script is quoted ('EOF') so nothing is expanded on this runner;
+          # the image name is handed over as an argument instead.
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o ConnectTimeout=15 "$EC2_USER@$EC2_HOST" \
+            bash -s -- "$IMAGE_REPO:$IMAGE_TAG" <<'EOF'
+          set -euo pipefail
+          cd /opt/infrapulse
+          export APP_IMAGE="$1"
+          echo "Deploying $APP_IMAGE"
+          docker compose pull app
+          # --no-build: run exactly the pulled image. --wait: block until healthy.
+          docker compose up -d --no-build --wait --wait-timeout 120 app
+          docker compose ps app
+          EOF
+
+      - name: Health check
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o ConnectTimeout=15 "$EC2_USER@$EC2_HOST" \
+            'curl -fsS --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1:8000/health'
+
+      - name: Remove the SSH key from the runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
