@@ -18,7 +18,9 @@ name: infrapulse
 services:
   app:
     build: ./app
-    image: infrapulse-app:local
+    # APP_IMAGE lets the deploy workflow run a prebuilt image from GHCR. Unset
+    # (local `make up`, Ansible) it falls back to the locally built tag, as before.
+    image: ${APP_IMAGE:-infrapulse-app:local}
     container_name: infrapulse-app
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:8000:8000"
