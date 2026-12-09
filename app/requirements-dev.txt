@@ -1,0 +1,5 @@
+# Development/test tools only - kept out of the production image.
+-r requirements.txt
+pytest==9.2.0
+httpx==0.29.0
+ruff==0.17.6
