@@ -28,7 +28,7 @@ lint: ## Lint and check formatting with ruff
 	$(PY) -m ruff format --check $(APP_DIR)
 
 run: ## Run the API locally with auto-reload
-	cd $(APP_DIR) && ../$(PY) -m uvicorn main:app --reload --port $(PORT)
+	cd $(APP_DIR) && ../$(PY) -m uvicorn main:app --reload --no-access-log --port $(PORT)
 
 docker-build: ## Build the Docker image
 	docker build -t $(IMAGE):$(TAG) $(APP_DIR)
