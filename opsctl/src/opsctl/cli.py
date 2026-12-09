@@ -14,7 +14,14 @@ import typer
 
 from opsctl import __version__
 from opsctl.alerts import alerts_payload, any_firing, fetch_alerts, render_alerts
-from opsctl.clients import make_docker_client, make_http_client
+from opsctl.backups import (
+    check_freshness,
+    check_payload,
+    list_backups,
+    list_payload,
+    render_list,
+)
+from opsctl.clients import make_docker_client, make_http_client, make_s3_client
 from opsctl.config import Settings
 from opsctl.errors import OpsctlError
 from opsctl.metrics import (
@@ -34,7 +41,17 @@ app = typer.Typer(
     add_completion=False,
 )
 
+backups_app = typer.Typer(
+    help="List and check backups in the S3 bucket.", no_args_is_help=True
+)
+app.add_typer(backups_app, name="backups")
+
 JSON_OPTION = typer.Option(False, "--json", help="Machine-readable JSON output.")
+
+
+def _now() -> datetime:
+    """Current UTC time. A function so tests can replace the clock."""
+    return datetime.now(UTC)
 
 
 def guarded[**P, R](func: Callable[P, R]) -> Callable[P, R]:
@@ -105,7 +122,7 @@ def alerts(json_output: bool = JSON_OPTION) -> None:
         found = fetch_alerts(
             http_client, settings.prometheus_url, settings.http_timeout
         )
-    now = datetime.now(UTC)
+    now = _now()
     emit(render_alerts(found, now), alerts_payload(found, now), json_output)
     finish(not any_firing(found))
 
@@ -128,6 +145,50 @@ def metrics(
         metrics_payload(rows, overall, window),
         json_output,
     )
+
+
+@backups_app.command("list")
+@guarded
+def backups_list(
+    limit: int = typer.Option(
+        0, "--limit", min=0, help="Show only the newest N (0 = all)."
+    ),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """List backups under the backups/ prefix, newest first."""
+    settings = load_settings()
+    bucket = settings.require_bucket()
+    found = list_backups(make_s3_client(settings), bucket, settings.backup_prefix)
+    if limit:
+        found = found[:limit]
+    now = _now()
+    emit(
+        render_list(bucket, settings.backup_prefix, found, now),
+        list_payload(bucket, found, now),
+        json_output,
+    )
+
+
+@backups_app.command("check")
+@guarded
+def backups_check(
+    max_age_hours: float = typer.Option(
+        0.0,
+        "--max-age-hours",
+        min=0.0,
+        help="Override OPSCTL_BACKUP_MAX_AGE_HOURS (26).",
+    ),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Exit 1 if the newest backup is older than the limit (or none exist)."""
+    settings = load_settings()
+    bucket = settings.require_bucket()
+    limit = max_age_hours or settings.backup_max_age_hours
+    found = list_backups(make_s3_client(settings), bucket, settings.backup_prefix)
+    now = _now()
+    result = check_freshness(found, limit, now)
+    emit(result.message, check_payload(result, now), json_output)
+    finish(result.ok)
 
 
 def main() -> None:
