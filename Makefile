@@ -8,7 +8,7 @@ IMAGE   := infrapulse-app
 TAG     := local
 PORT    := 8000
 
-.PHONY: help install test lint run docker-build docker-run up down logs traffic
+.PHONY: help install test lint run docker-build docker-run up down logs traffic lint-scripts test-scripts
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -50,3 +50,11 @@ logs: ## Follow logs of all services (Ctrl+C to stop)
 
 traffic: ## Send ~2 minutes of demo traffic to the API
 	./scripts/traffic.sh http://localhost:$(PORT)
+
+# --- Ops scripts (scripts/*.sh) ---
+
+lint-scripts: ## Run shellcheck on every shell script (settings in .shellcheckrc)
+	shellcheck scripts/*.sh scripts/lib/*.sh
+
+test-scripts: lint-scripts ## Test the ops scripts against the running stack (fake aws, no AWS calls)
+	./scripts/test_scripts.sh
