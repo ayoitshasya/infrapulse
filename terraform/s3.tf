@@ -81,3 +81,41 @@ resource "aws_s3_bucket_lifecycle_configuration" "backups" {
     }
   }
 }
+
+# HTTPS only: deny any request that arrives over plain HTTP.
+# An explicit Deny always wins over any Allow, so this cannot be undone by the
+# IAM role policy. It does not conflict with the public access block (that blocks
+# PUBLIC policies; this one only denies) and the instance's AWS CLI/SDK calls
+# already use HTTPS, so the EC2 role keeps working.
+data "aws_iam_policy_document" "backups_tls_only" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+
+    resources = [
+      aws_s3_bucket.backups.arn,
+      "${aws_s3_bucket.backups.arn}/*",
+    ]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "backups_tls_only" {
+  bucket = aws_s3_bucket.backups.id
+  policy = data.aws_iam_policy_document.backups_tls_only.json
+
+  # Apply the public access block first; AWS can reject simultaneous
+  # policy and block changes on the same bucket.
+  depends_on = [aws_s3_bucket_public_access_block.backups]
+}
