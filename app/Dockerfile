@@ -9,6 +9,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Security patches: the python:3.12-slim base image lags behind Debian's security
+# fixes (Trivy flagged fixed HIGH CVEs in libc, openssl and zstd). Upgrading here
+# closes them. REMOVE this step once a rebuilt base image passes the Trivy scan
+# in CI without it, because it makes builds slower and the image larger.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
 # Dedicated unprivileged user. A fixed UID makes volume permissions predictable.
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home app
