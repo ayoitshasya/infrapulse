@@ -1,0 +1,4 @@
+# Force Unix line endings for everything text-based. Files run inside Linux
+# (shell scripts, Dockerfiles, YAML) break if Windows CRLF endings sneak in.
+* text=auto eol=lf
+*.png binary
