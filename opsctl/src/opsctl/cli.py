@@ -12,9 +12,11 @@ from typing import Any
 import typer
 
 from opsctl import __version__
+from opsctl.clients import make_docker_client, make_http_client
 from opsctl.config import Settings
 from opsctl.errors import OpsctlError
 from opsctl.output import render_json
+from opsctl.status import collect_status, render_status
 
 app = typer.Typer(
     name="opsctl",
@@ -73,6 +75,17 @@ def root(
     ),
 ) -> None:
     """Command group entry point (see the epilog for exit codes)."""
+
+
+@app.command()
+@guarded
+def status(json_output: bool = JSON_OPTION) -> None:
+    """Check the app, Prometheus, Grafana and the compose containers."""
+    settings = load_settings()
+    with make_http_client(settings) as http_client:
+        report = collect_status(settings, http_client, make_docker_client(settings))
+    emit(render_status(report), report.to_dict(), json_output)
+    finish(report.ok)
 
 
 def main() -> None:
