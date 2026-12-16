@@ -1,5 +1,5 @@
 # Slim Debian base: small image, but still glibc so Python wheels install fast.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Don't write .pyc files; flush stdout immediately so `docker logs` is live.
 ENV PYTHONDONTWRITEBYTECODE=1 \
